@@ -33,6 +33,7 @@ export const app = new Elysia()
           { name: "Users", description: "User management endpoints" },
           { name: "Categories", description: "Product Category endpoints" },
           { name: "Products", description: "Product catalog and management endpoints" },
+          { name: "Cart", description: "Shopping cart endpoints" },
         ],
       },
     })

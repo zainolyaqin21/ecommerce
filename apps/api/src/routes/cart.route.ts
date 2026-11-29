@@ -1,0 +1,56 @@
+import { Elysia, t } from "elysia";
+import { requireAuth } from "../middlewares/auth.middleware";
+import { CartError, CartService } from "../services/cart.service";
+
+export const cartRoutes = new Elysia({ prefix: "/api/cart" }).post(
+  "/item",
+  async ({ body, cookie, headers, set }) => {
+    const auth = await requireAuth(cookie?.sessionId?.value, headers.authorization);
+    if (!auth.authenticated || !auth.user) {
+      set.status = auth.status;
+      return {
+        success: false,
+        error: auth.error,
+      };
+    }
+
+    try {
+      const data = await CartService.addItem(
+        auth.user.id,
+        body.variantId,
+        body.quantity
+      );
+      set.status = 200;
+      return {
+        success: true,
+        message: "Item added to cart",
+        data,
+      };
+    } catch (error) {
+      if (error instanceof CartError) {
+        set.status = error.statusCode;
+        return {
+          success: false,
+          error: error.message,
+        };
+      }
+      set.status = 500;
+      return {
+        success: false,
+        error: "Internal server error",
+      };
+    }
+  },
+  {
+    body: t.Object({
+      variantId: t.Number({ minimum: 1 }),
+      quantity: t.Number({ minimum: 1 }),
+    }),
+    detail: {
+      tags: ["Cart"],
+      summary: "Add item to cart",
+      description:
+        "Menambahkan item varian produk ke keranjang belanja user yang sedang login",
+    },
+  }
+);

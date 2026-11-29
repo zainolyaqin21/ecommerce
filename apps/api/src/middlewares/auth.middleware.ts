@@ -1,5 +1,12 @@
 import { AuthService } from "../services/auth.service";
 
+export interface AuthResult {
+  authenticated: boolean;
+  user?: any;
+  status: 200 | 401;
+  error?: string;
+}
+
 export interface AdminAuthResult {
   isAdmin: boolean;
   user?: any;
@@ -8,12 +15,12 @@ export interface AdminAuthResult {
 }
 
 /**
- * Helper untuk memvalidasi apakah request memiliki session aktif dan memiliki role 'admin'
+ * Helper untuk memvalidasi apakah request memiliki session aktif (semua role)
  */
-export async function requireAdmin(
+export async function requireAuth(
   sessionIdCookie: unknown,
   authHeader?: string
-): Promise<AdminAuthResult> {
+): Promise<AuthResult> {
   let token: string | undefined =
     typeof sessionIdCookie === "string" && sessionIdCookie.length > 0
       ? sessionIdCookie
@@ -25,7 +32,7 @@ export async function requireAdmin(
 
   if (!token) {
     return {
-      isAdmin: false,
+      authenticated: false,
       status: 401,
       error: "Unauthorized: Active session required",
     };
@@ -34,13 +41,36 @@ export async function requireAdmin(
   const session = await AuthService.validateSession(token);
   if (!session) {
     return {
-      isAdmin: false,
+      authenticated: false,
       status: 401,
       error: "Unauthorized: Session invalid or expired",
     };
   }
 
-  if (session.user.role !== "admin") {
+  return {
+    authenticated: true,
+    user: session.user,
+    status: 200,
+  };
+}
+
+/**
+ * Helper untuk memvalidasi apakah request memiliki session aktif dan memiliki role 'admin'
+ */
+export async function requireAdmin(
+  sessionIdCookie: unknown,
+  authHeader?: string
+): Promise<AdminAuthResult> {
+  const auth = await requireAuth(sessionIdCookie, authHeader);
+  if (!auth.authenticated) {
+    return {
+      isAdmin: false,
+      status: 401,
+      error: auth.error,
+    };
+  }
+
+  if (auth.user.role !== "admin") {
     return {
       isAdmin: false,
       status: 403,
@@ -50,7 +80,7 @@ export async function requireAdmin(
 
   return {
     isAdmin: true,
-    user: session.user,
+    user: auth.user,
     status: 200,
   };
 }
