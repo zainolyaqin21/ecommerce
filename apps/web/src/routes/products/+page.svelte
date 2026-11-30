@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { api, getImageUrl } from "$lib/api";
+  import { cartState } from "$lib/state/cart.svelte";
+  import { authState } from "$lib/state/auth.svelte";
 
   let products = $state<any[]>([]);
   let categories = $state<any[]>([]);
@@ -10,6 +12,11 @@
 
   let searchQuery = $state("");
   let selectedCategory = $state<number | null>(null);
+
+  // Per-card pending state: productId -> boolean
+  let cardAdding = $state<Record<number, boolean>>({});
+  // Per-card flash "added" state
+  let cardAdded = $state<Record<number, boolean>>({});
 
   async function loadData() {
     loading = true;
@@ -51,6 +58,36 @@
   function handleSearch(e: SubmitEvent) {
     e.preventDefault();
     loadData();
+  }
+
+  async function handleQuickAdd(product: any) {
+    if (!authState.isAuthenticated) {
+      window.location.href = "/login";
+      return;
+    }
+    if (cardAdding[product.id]) return;
+
+    // Find the first in-stock variant id. If product has no variant list from listing,
+    // navigate to detail page so user can pick a variant.
+    const variants: any[] = product.variants ?? [];
+    const firstVariant = variants.find((v: any) => v.stock > 0);
+
+    if (!firstVariant) {
+      // No variant info at listing level — navigate to detail
+      window.location.href = `/products/${product.slug}`;
+      return;
+    }
+
+    cardAdding = { ...cardAdding, [product.id]: true };
+    const result = await cartState.addItem(firstVariant.id, 1);
+    cardAdding = { ...cardAdding, [product.id]: false };
+
+    if (result.success) {
+      cardAdded = { ...cardAdded, [product.id]: true };
+      setTimeout(() => {
+        cardAdded = { ...cardAdded, [product.id]: false };
+      }, 2000);
+    }
   }
 
   onMount(() => {
@@ -117,27 +154,50 @@
   {:else}
     <div class="products-grid">
       {#each products as product}
-        <a href="/products/{product.slug}" class="product-card">
-          <div class="product-image">
-            {#if product.imageUrl}
-              <img src={getImageUrl(product.imageUrl)} alt={product.name} />
-            {:else}
-              <div class="image-placeholder">🛍️</div>
-            {/if}
-          </div>
-          <div class="product-info">
-            {#if product.categoryName}
-              <span class="product-category">{product.categoryName}</span>
-            {/if}
-            <h3 class="product-title">{product.name}</h3>
-            <div class="product-footer">
-              <span class="product-price">Rp {Number(product.price).toLocaleString("id-ID")}</span>
-              <span class="stock-badge {product.stock > 0 ? 'in-stock' : 'out-stock'}">
-                {product.stock > 0 ? `Tersedia (${product.stock})` : 'Habis'}
-              </span>
+        <div class="product-card">
+          <a href="/products/{product.slug}" class="product-card-link">
+            <div class="product-image">
+              {#if product.imageUrl}
+                <img src={getImageUrl(product.imageUrl)} alt={product.name} />
+              {:else}
+                <div class="image-placeholder">🛍️</div>
+              {/if}
             </div>
+            <div class="product-info">
+              {#if product.categoryName}
+                <span class="product-category">{product.categoryName}</span>
+              {/if}
+              <h3 class="product-title">{product.name}</h3>
+              <div class="product-footer">
+                <span class="product-price">Rp {Number(product.price).toLocaleString("id-ID")}</span>
+                <span class="stock-badge {product.stock > 0 ? 'in-stock' : 'out-stock'}">
+                  {product.stock > 0 ? `Tersedia (${product.stock})` : 'Habis'}
+                </span>
+              </div>
+            </div>
+          </a>
+          <div class="card-actions">
+            {#if product.stock > 0}
+              <button
+                type="button"
+                class="btn-add-quick {cardAdded[product.id] ? 'added' : ''}"
+                onclick={() => handleQuickAdd(product)}
+                disabled={!!cardAdding[product.id]}
+                aria-label="Tambah {product.name} ke keranjang"
+              >
+                {#if cardAdded[product.id]}
+                  Ditambahkan ✓
+                {:else if cardAdding[product.id]}
+                  Menambahkan...
+                {:else}
+                  + Keranjang
+                {/if}
+              </button>
+            {:else}
+              <span class="btn-add-quick disabled" aria-disabled="true">Stok Habis</span>
+            {/if}
           </div>
-        </a>
+        </div>
       {/each}
     </div>
   {/if}
@@ -233,17 +293,67 @@
     border: 1px solid #e2e8f0;
     border-radius: 0.75rem;
     overflow: hidden;
-    text-decoration: none;
-    color: inherit;
     display: flex;
     flex-direction: column;
     transition: all 0.2s;
   }
 
   .product-card:hover {
-    transform: translateY(-4px);
     box-shadow: 0 10px 20px rgba(0, 0, 0, 0.08);
     border-color: #cbd5e1;
+  }
+
+  .product-card-link {
+    text-decoration: none;
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+
+  .card-actions {
+    padding: 0 1.25rem 1.25rem;
+  }
+
+  .btn-add-quick {
+    display: block;
+    width: 100%;
+    padding: 0.6rem 1rem;
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 0.5rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+    text-align: center;
+  }
+
+  .btn-add-quick:hover:not(:disabled) {
+    background: #1d4ed8;
+  }
+
+  .btn-add-quick:disabled {
+    background: #94a3b8;
+    cursor: not-allowed;
+  }
+
+  .btn-add-quick.added {
+    background: #16a34a;
+  }
+
+  .btn-add-quick.disabled {
+    display: block;
+    width: 100%;
+    padding: 0.6rem 1rem;
+    background: #f1f5f9;
+    color: #94a3b8;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.5rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-align: center;
   }
 
   .product-image {
