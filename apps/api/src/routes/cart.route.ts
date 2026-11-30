@@ -2,7 +2,44 @@ import { Elysia, t } from "elysia";
 import { requireAuth } from "../middlewares/auth.middleware";
 import { CartError, CartService } from "../services/cart.service";
 
-export const cartRoutes = new Elysia({ prefix: "/api/cart" }).post(
+export const cartRoutes = new Elysia({ prefix: "/api/cart" })
+  .get(
+    "/",
+    async ({ cookie, headers, set }) => {
+      const auth = await requireAuth(cookie?.sessionId?.value, headers.authorization);
+      if (!auth.authenticated || !auth.user) {
+        set.status = auth.status;
+        return {
+          success: false,
+          error: auth.error,
+        };
+      }
+
+      try {
+        const data = await CartService.getCart(auth.user.id);
+        set.status = 200;
+        return {
+          success: true,
+          data,
+        };
+      } catch {
+        set.status = 500;
+        return {
+          success: false,
+          error: "Internal server error",
+        };
+      }
+    },
+    {
+      detail: {
+        tags: ["Cart"],
+        summary: "Get current user's cart",
+        description:
+          "Mengambil data keranjang belanja beserta daftar item dan ringkasan total milik user yang sedang login",
+      },
+    }
+  )
+  .post(
   "/item",
   async ({ body, cookie, headers, set }) => {
     const auth = await requireAuth(cookie?.sessionId?.value, headers.authorization);
