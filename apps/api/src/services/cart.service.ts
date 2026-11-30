@@ -98,6 +98,11 @@ export class CartService {
     };
   }
 
+  static async getCart(userId: number): Promise<CartResponse> {
+    const cartId = await this.getOrCreateCartId(userId);
+    return this.getCartById(cartId);
+  }
+
   static async addItem(
     userId: number,
     variantId: number,
