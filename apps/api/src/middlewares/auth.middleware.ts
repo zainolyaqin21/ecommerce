@@ -1,15 +1,22 @@
 import { AuthService } from "../services/auth.service";
 
+export interface AuthUser {
+  id: number;
+  email: string;
+  role: string;
+  name?: string;
+}
+
 export interface AuthResult {
   authenticated: boolean;
-  user?: any;
+  user?: AuthUser;
   status: 200 | 401;
   error?: string;
 }
 
 export interface AdminAuthResult {
   isAdmin: boolean;
-  user?: any;
+  user?: AuthUser;
   status: 200 | 401 | 403;
   error?: string;
 }
@@ -62,7 +69,7 @@ export async function requireAdmin(
   authHeader?: string
 ): Promise<AdminAuthResult> {
   const auth = await requireAuth(sessionIdCookie, authHeader);
-  if (!auth.authenticated) {
+  if (!auth.authenticated || !auth.user) {
     return {
       isAdmin: false,
       status: 401,

@@ -5,6 +5,7 @@ export const carts = mysqlTable("carts", {
   id: serial("id").primaryKey(),
   userId: bigint("user_id", { mode: "number", unsigned: true })
     .notNull()
+    .unique()
     .references(() => users.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),

@@ -36,9 +36,14 @@ export interface CartResponse {
   summary: CartSummary;
 }
 
+type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export class CartService {
-  private static async getOrCreateCartId(userId: number): Promise<number> {
-    const [existingCart] = await db
+  private static async getOrCreateCartId(
+    userId: number,
+    tx: DbClient = db
+  ): Promise<number> {
+    const [existingCart] = await tx
       .select({ id: carts.id })
       .from(carts)
       .where(eq(carts.userId, userId))
@@ -48,12 +53,15 @@ export class CartService {
       return existingCart.id;
     }
 
-    const [inserted] = await db.insert(carts).values({ userId });
+    const [inserted] = await tx.insert(carts).values({ userId });
     return inserted.insertId;
   }
 
-  static async getCartById(cartId: number): Promise<CartResponse> {
-    const rows = await db
+  static async getCartById(
+    cartId: number,
+    tx: DbClient = db
+  ): Promise<CartResponse> {
+    const rows = await tx
       .select({
         id: cartsItem.id,
         variantId: cartsItem.variantId,
@@ -112,137 +120,158 @@ export class CartService {
       throw new CartError("Quantity must be a positive integer", 400);
     }
 
-    const [variant] = await db
-      .select()
-      .from(productVariants)
-      .where(eq(productVariants.id, variantId))
-      .limit(1);
+    return db.transaction(async (tx) => {
+      const [variant] = await tx
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.id, variantId))
+        .limit(1);
 
-    if (!variant) {
-      throw new CartError("Product variant not found", 404);
-    }
+      if (!variant) {
+        throw new CartError("Product variant not found", 404);
+      }
 
-    const cartId = await this.getOrCreateCartId(userId);
+      if (variant.stock <= 0) {
+        throw new CartError("Product is out of stock", 400);
+      }
 
-    const [existingItem] = await db
-      .select()
-      .from(cartsItem)
-      .where(and(eq(cartsItem.cartId, cartId), eq(cartsItem.variantId, variantId)))
-      .limit(1);
+      const cartId = await this.getOrCreateCartId(userId, tx);
 
-    const newQuantity = existingItem ? existingItem.quantity + quantity : quantity;
+      const [existingItem] = await tx
+        .select()
+        .from(cartsItem)
+        .where(and(eq(cartsItem.cartId, cartId), eq(cartsItem.variantId, variantId)))
+        .limit(1);
 
-    if (newQuantity > variant.stock) {
-      throw new CartError(
-        `Insufficient stock. Available stock: ${variant.stock}`,
-        400
-      );
-    }
+      const newQuantity = existingItem ? existingItem.quantity + quantity : quantity;
 
-    if (existingItem) {
-      await db
-        .update(cartsItem)
-        .set({ quantity: newQuantity })
-        .where(eq(cartsItem.id, existingItem.id));
-    } else {
-      await db.insert(cartsItem).values({
-        cartId,
-        variantId,
-        quantity: newQuantity,
-      });
-    }
+      if (newQuantity > variant.stock) {
+        throw new CartError(
+          `Insufficient stock. Available stock: ${variant.stock}`,
+          400
+        );
+      }
 
-    return this.getCartById(cartId);
+      if (existingItem) {
+        await tx
+          .update(cartsItem)
+          .set({ quantity: newQuantity })
+          .where(eq(cartsItem.id, existingItem.id));
+      } else {
+        await tx.insert(cartsItem).values({
+          cartId,
+          variantId,
+          quantity: newQuantity,
+        });
+      }
+
+      return this.getCartById(cartId, tx);
+    });
   }
 
   static async updateItem(
     userId: number,
     itemId: number,
     quantity: number
-  ): Promise<{ item: CartItemResponse; summary: { totalItems: number; subtotal: number } }> {
+  ): Promise<CartResponse> {
     if (!Number.isInteger(quantity) || quantity <= 0) {
       throw new CartError("Quantity must be a positive integer", 400);
     }
 
-    // Verify item belongs to this user's cart
-    const [existingItem] = await db
-      .select({
-        id: cartsItem.id,
-        cartId: cartsItem.cartId,
-        variantId: cartsItem.variantId,
-        quantity: cartsItem.quantity,
-        cartUserId: carts.userId,
-      })
-      .from(cartsItem)
-      .innerJoin(carts, eq(cartsItem.cartId, carts.id))
-      .where(and(eq(cartsItem.id, itemId), eq(carts.userId, userId)))
-      .limit(1);
+    return db.transaction(async (tx) => {
+      // Verify item belongs to this user's cart
+      const [existingItem] = await tx
+        .select({
+          id: cartsItem.id,
+          cartId: cartsItem.cartId,
+          variantId: cartsItem.variantId,
+          quantity: cartsItem.quantity,
+          cartUserId: carts.userId,
+        })
+        .from(cartsItem)
+        .innerJoin(carts, eq(cartsItem.cartId, carts.id))
+        .where(and(eq(cartsItem.id, itemId), eq(carts.userId, userId)))
+        .limit(1);
 
-    if (!existingItem) {
-      throw new CartError("Cart item not found", 404);
-    }
+      if (!existingItem) {
+        throw new CartError("Cart item not found", 404);
+      }
 
-    // Validate stock
-    const [variant] = await db
-      .select({ stock: productVariants.stock })
-      .from(productVariants)
-      .where(eq(productVariants.id, existingItem.variantId))
-      .limit(1);
+      // Validate stock
+      const [variant] = await tx
+        .select({ stock: productVariants.stock })
+        .from(productVariants)
+        .where(eq(productVariants.id, existingItem.variantId))
+        .limit(1);
 
-    if (!variant || quantity > variant.stock) {
-      throw new CartError(
-        `Insufficient stock. Available stock: ${variant?.stock ?? 0}`,
-        400
-      );
-    }
+      if (!variant || quantity > variant.stock) {
+        throw new CartError(
+          `Insufficient stock. Available stock: ${variant?.stock ?? 0}`,
+          400
+        );
+      }
 
-    await db
-      .update(cartsItem)
-      .set({ quantity })
-      .where(eq(cartsItem.id, itemId));
+      await tx
+        .update(cartsItem)
+        .set({ quantity })
+        .where(eq(cartsItem.id, itemId));
 
-    // Fetch updated cart for summary
-    const cart = await this.getCartById(existingItem.cartId);
-    const updatedItem = cart.items.find((i) => i.id === itemId)!;
-
-    return {
-      item: updatedItem,
-      summary: {
-        totalItems: cart.summary.totalItems,
-        subtotal: cart.summary.subtotal,
-      },
-    };
+      return this.getCartById(existingItem.cartId, tx);
+    });
   }
 
   static async removeItem(
     userId: number,
     itemId: number
-  ): Promise<{ summary: { totalItems: number; subtotal: number } }> {
-    // Verify item belongs to this user's cart
-    const [existingItem] = await db
-      .select({
-        id: cartsItem.id,
-        cartId: cartsItem.cartId,
-        cartUserId: carts.userId,
-      })
-      .from(cartsItem)
-      .innerJoin(carts, eq(cartsItem.cartId, carts.id))
-      .where(and(eq(cartsItem.id, itemId), eq(carts.userId, userId)))
-      .limit(1);
+  ): Promise<{ summary: CartSummary }> {
+    return db.transaction(async (tx) => {
+      // Verify item belongs to this user's cart
+      const [existingItem] = await tx
+        .select({
+          id: cartsItem.id,
+          cartId: cartsItem.cartId,
+          cartUserId: carts.userId,
+        })
+        .from(cartsItem)
+        .innerJoin(carts, eq(cartsItem.cartId, carts.id))
+        .where(and(eq(cartsItem.id, itemId), eq(carts.userId, userId)))
+        .limit(1);
 
-    if (!existingItem) {
-      throw new CartError("Cart item not found", 404);
-    }
+      if (!existingItem) {
+        throw new CartError("Cart item not found", 404);
+      }
 
-    await db.delete(cartsItem).where(eq(cartsItem.id, itemId));
+      await tx.delete(cartsItem).where(eq(cartsItem.id, itemId));
 
-    const cart = await this.getCartById(existingItem.cartId);
+      const cart = await this.getCartById(existingItem.cartId, tx);
 
-    return {
-      summary: {
-        totalItems: cart.summary.totalItems,
-        subtotal: cart.summary.subtotal,
-      },
-    };
+      return {
+        summary: cart.summary,
+      };
+    });
+  }
+
+  static async clearCart(
+    userId: number
+  ): Promise<{ summary: CartSummary }> {
+    return db.transaction(async (tx) => {
+      const [existingCart] = await tx
+        .select({ id: carts.id })
+        .from(carts)
+        .where(eq(carts.userId, userId))
+        .limit(1);
+
+      if (existingCart) {
+        await tx.delete(cartsItem).where(eq(cartsItem.cartId, existingCart.id));
+      }
+
+      return {
+        summary: {
+          totalItems: 0,
+          totalUniqueItems: 0,
+          subtotal: 0,
+        },
+      };
+    });
   }
 }
