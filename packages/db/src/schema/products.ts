@@ -11,6 +11,8 @@ export const products = mysqlTable("products", {
   description: text("description"),
   price: int("price").notNull(),
   stock: int("stock").default(0).notNull(),
+  stockQuantity: int("stock_quantity").default(0).notNull(),
+  reservedQuantity: int("reserved_quantity").default(0).notNull(),
   imageUrl: text("image_url"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

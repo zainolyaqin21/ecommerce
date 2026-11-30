@@ -8,6 +8,13 @@
       "when": 1794495364238,
       "tag": "0000_slim_ironclad",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1796048603798,
+      "tag": "0001_rare_bedlam",
+      "breakpoints": true
     }
   ]
 }
