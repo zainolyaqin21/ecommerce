@@ -117,8 +117,8 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
   },
   {
     body: t.Object({
-      variantId: t.Number({ minimum: 1 }),
-      quantity: t.Number({ minimum: 1 }),
+      variantId: t.Integer({ minimum: 1 }),
+      quantity: t.Integer({ minimum: 1 }),
     }),
     detail: {
       tags: ["Cart"],
