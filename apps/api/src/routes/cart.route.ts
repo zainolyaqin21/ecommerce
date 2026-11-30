@@ -137,10 +137,16 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
         return { success: false, error: auth.error };
       }
 
+      const itemId = Number(params.itemId);
+      if (!Number.isInteger(itemId) || itemId < 1) {
+        set.status = 400;
+        return { success: false, error: "Invalid item ID" };
+      }
+
       try {
         const data = await CartService.updateItem(
           auth.user.id,
-          Number(params.itemId),
+          itemId,
           body.quantity
         );
         set.status = 200;
@@ -160,7 +166,7 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
     },
     {
       params: t.Object({
-        itemId: t.Numeric({ minimum: 1 }),
+        itemId: t.String(),
       }),
       body: t.Object({
         quantity: t.Number({ minimum: 1 }),
@@ -182,10 +188,16 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
         return { success: false, error: auth.error };
       }
 
+      const itemId = Number(params.itemId);
+      if (!Number.isInteger(itemId) || itemId < 1) {
+        set.status = 400;
+        return { success: false, error: "Invalid item ID" };
+      }
+
       try {
         const data = await CartService.removeItem(
           auth.user.id,
-          Number(params.itemId)
+          itemId
         );
         set.status = 200;
         return {
@@ -204,7 +216,7 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
     },
     {
       params: t.Object({
-        itemId: t.Numeric({ minimum: 1 }),
+        itemId: t.String(),
       }),
       detail: {
         tags: ["Cart"],

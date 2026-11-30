@@ -1,4 +1,4 @@
-import { api } from "$lib/api";
+import { api, API_BASE_URL, getAuthToken } from "$lib/api";
 
 export interface CartItem {
   id: number;
@@ -124,20 +124,37 @@ class CartState {
     }
   }
 
+  private getAuthHeaders(): Record<string, string> {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
   async updateItem(itemId: number, quantity: number): Promise<boolean> {
     if (this.isItemPending(itemId)) return false;
     this.setItemPending(itemId, true);
     this.error = null;
     try {
-      const { data, error } = await api.api.cart.item({ itemId }).patch({ quantity });
-      if (error) {
-        this.error = extractErrorMessage(error, "Gagal memperbarui jumlah item");
+      const res = await fetch(`${API_BASE_URL}/api/cart/item/${itemId}`, {
+        method: "PATCH",
+        headers: this.getAuthHeaders(),
+        credentials: "include",
+        body: JSON.stringify({ quantity }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        this.error = json?.error || "Gagal memperbarui jumlah item";
         return false;
       }
-      if (data?.success && "data" in data && data.data) {
-        this.id = data.data.id;
-        this.items = data.data.items;
-        this.summary = data.data.summary;
+      if (json.data) {
+        this.id = json.data.id;
+        this.items = json.data.items;
+        this.summary = json.data.summary;
         return true;
       }
       return false;
@@ -154,14 +171,19 @@ class CartState {
     this.setItemPending(itemId, true);
     this.error = null;
     try {
-      const { data, error } = await api.api.cart.item({ itemId }).delete();
-      if (error) {
-        this.error = extractErrorMessage(error, "Gagal menghapus item dari keranjang");
+      const res = await fetch(`${API_BASE_URL}/api/cart/item/${itemId}`, {
+        method: "DELETE",
+        headers: this.getAuthHeaders(),
+        credentials: "include",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        this.error = json?.error || "Gagal menghapus item dari keranjang";
         return false;
       }
-      if (data?.success && "data" in data && data.data) {
+      if (json.data) {
         this.items = this.items.filter((item) => item.id !== itemId);
-        this.summary = data.data.summary;
+        this.summary = json.data.summary;
         return true;
       }
       return false;
