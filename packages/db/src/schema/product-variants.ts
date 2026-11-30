@@ -10,6 +10,8 @@ export const productVariants = mysqlTable("product_variants", {
   name: varchar("name", { length: 255 }).notNull(),
   price: int("price").notNull(),
   stock: int("stock").default(0).notNull(),
+  stockQuantity: int("stock_quantity").default(0).notNull(),
+  reservedQuantity: int("reserved_quantity").default(0).notNull(),
   attributes: json("attributes").$type<Record<string, string>>(),
   imageUrl: text("image_url"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
