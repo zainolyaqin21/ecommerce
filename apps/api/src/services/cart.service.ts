@@ -122,6 +122,10 @@ export class CartService {
       throw new CartError("Product variant not found", 404);
     }
 
+    if (variant.stock <= 0) {
+      throw new CartError("Product is out of stock", 400);
+    }
+
     const cartId = await this.getOrCreateCartId(userId);
 
     const [existingItem] = await db
@@ -159,7 +163,7 @@ export class CartService {
     userId: number,
     itemId: number,
     quantity: number
-  ): Promise<{ item: CartItemResponse; summary: { totalItems: number; subtotal: number } }> {
+  ): Promise<CartResponse> {
     if (!Number.isInteger(quantity) || quantity <= 0) {
       throw new CartError("Quantity must be a positive integer", 400);
     }
@@ -201,17 +205,7 @@ export class CartService {
       .set({ quantity })
       .where(eq(cartsItem.id, itemId));
 
-    // Fetch updated cart for summary
-    const cart = await this.getCartById(existingItem.cartId);
-    const updatedItem = cart.items.find((i) => i.id === itemId)!;
-
-    return {
-      item: updatedItem,
-      summary: {
-        totalItems: cart.summary.totalItems,
-        subtotal: cart.summary.subtotal,
-      },
-    };
+    return this.getCartById(existingItem.cartId);
   }
 
   static async removeItem(
@@ -242,6 +236,28 @@ export class CartService {
       summary: {
         totalItems: cart.summary.totalItems,
         subtotal: cart.summary.subtotal,
+      },
+    };
+  }
+
+  static async clearCart(
+    userId: number
+  ): Promise<{ summary: CartSummary }> {
+    const [existingCart] = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.userId, userId))
+      .limit(1);
+
+    if (existingCart) {
+      await db.delete(cartsItem).where(eq(cartsItem.cartId, existingCart.id));
+    }
+
+    return {
+      summary: {
+        totalItems: 0,
+        totalUniqueItems: 0,
+        subtotal: 0,
       },
     };
   }

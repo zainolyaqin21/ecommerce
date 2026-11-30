@@ -39,6 +39,43 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
       },
     }
   )
+  .delete(
+    "/",
+    async ({ cookie, headers, set }) => {
+      const auth = await requireAuth(cookie?.sessionId?.value, headers.authorization);
+      if (!auth.authenticated || !auth.user) {
+        set.status = auth.status;
+        return {
+          success: false,
+          error: auth.error,
+        };
+      }
+
+      try {
+        const data = await CartService.clearCart(auth.user.id);
+        set.status = 200;
+        return {
+          success: true,
+          message: "Cart cleared",
+          data,
+        };
+      } catch {
+        set.status = 500;
+        return {
+          success: false,
+          error: "Internal server error",
+        };
+      }
+    },
+    {
+      detail: {
+        tags: ["Cart"],
+        summary: "Clear current user's cart",
+        description:
+          "Menghapus seluruh item dari keranjang belanja milik user yang sedang login",
+      },
+    }
+  )
   .post(
   "/item",
   async ({ body, cookie, headers, set }) => {
@@ -122,6 +159,9 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
       }
     },
     {
+      params: t.Object({
+        itemId: t.Numeric({ minimum: 1 }),
+      }),
       body: t.Object({
         quantity: t.Number({ minimum: 1 }),
       }),
@@ -163,6 +203,9 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
       }
     },
     {
+      params: t.Object({
+        itemId: t.Numeric({ minimum: 1 }),
+      }),
       detail: {
         tags: ["Cart"],
         summary: "Remove item from cart",
