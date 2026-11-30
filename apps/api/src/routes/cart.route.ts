@@ -90,4 +90,84 @@ export const cartRoutes = new Elysia({ prefix: "/api/cart" })
         "Menambahkan item varian produk ke keranjang belanja user yang sedang login",
     },
   }
-);
+)
+  .patch(
+    "/item/:itemId",
+    async ({ params, body, cookie, headers, set }) => {
+      const auth = await requireAuth(cookie?.sessionId?.value, headers.authorization);
+      if (!auth.authenticated || !auth.user) {
+        set.status = auth.status;
+        return { success: false, error: auth.error };
+      }
+
+      try {
+        const data = await CartService.updateItem(
+          auth.user.id,
+          Number(params.itemId),
+          body.quantity
+        );
+        set.status = 200;
+        return {
+          success: true,
+          message: "Item updated",
+          data,
+        };
+      } catch (error) {
+        if (error instanceof CartError) {
+          set.status = error.statusCode;
+          return { success: false, error: error.message };
+        }
+        set.status = 500;
+        return { success: false, error: "Internal server error" };
+      }
+    },
+    {
+      body: t.Object({
+        quantity: t.Number({ minimum: 1 }),
+      }),
+      detail: {
+        tags: ["Cart"],
+        summary: "Update cart item quantity",
+        description:
+          "Memperbarui jumlah (quantity) item di keranjang belanja milik user yang sedang login",
+      },
+    }
+  )
+  .delete(
+    "/item/:itemId",
+    async ({ params, cookie, headers, set }) => {
+      const auth = await requireAuth(cookie?.sessionId?.value, headers.authorization);
+      if (!auth.authenticated || !auth.user) {
+        set.status = auth.status;
+        return { success: false, error: auth.error };
+      }
+
+      try {
+        const data = await CartService.removeItem(
+          auth.user.id,
+          Number(params.itemId)
+        );
+        set.status = 200;
+        return {
+          success: true,
+          message: "Item removed from cart",
+          data,
+        };
+      } catch (error) {
+        if (error instanceof CartError) {
+          set.status = error.statusCode;
+          return { success: false, error: error.message };
+        }
+        set.status = 500;
+        return { success: false, error: "Internal server error" };
+      }
+    },
+    {
+      detail: {
+        tags: ["Cart"],
+        summary: "Remove item from cart",
+        description:
+          "Menghapus item dari keranjang belanja milik user yang sedang login",
+      },
+    }
+  );
