@@ -154,4 +154,95 @@ export class CartService {
 
     return this.getCartById(cartId);
   }
+
+  static async updateItem(
+    userId: number,
+    itemId: number,
+    quantity: number
+  ): Promise<{ item: CartItemResponse; summary: { totalItems: number; subtotal: number } }> {
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      throw new CartError("Quantity must be a positive integer", 400);
+    }
+
+    // Verify item belongs to this user's cart
+    const [existingItem] = await db
+      .select({
+        id: cartsItem.id,
+        cartId: cartsItem.cartId,
+        variantId: cartsItem.variantId,
+        quantity: cartsItem.quantity,
+        cartUserId: carts.userId,
+      })
+      .from(cartsItem)
+      .innerJoin(carts, eq(cartsItem.cartId, carts.id))
+      .where(and(eq(cartsItem.id, itemId), eq(carts.userId, userId)))
+      .limit(1);
+
+    if (!existingItem) {
+      throw new CartError("Cart item not found", 404);
+    }
+
+    // Validate stock
+    const [variant] = await db
+      .select({ stock: productVariants.stock })
+      .from(productVariants)
+      .where(eq(productVariants.id, existingItem.variantId))
+      .limit(1);
+
+    if (!variant || quantity > variant.stock) {
+      throw new CartError(
+        `Insufficient stock. Available stock: ${variant?.stock ?? 0}`,
+        400
+      );
+    }
+
+    await db
+      .update(cartsItem)
+      .set({ quantity })
+      .where(eq(cartsItem.id, itemId));
+
+    // Fetch updated cart for summary
+    const cart = await this.getCartById(existingItem.cartId);
+    const updatedItem = cart.items.find((i) => i.id === itemId)!;
+
+    return {
+      item: updatedItem,
+      summary: {
+        totalItems: cart.summary.totalItems,
+        subtotal: cart.summary.subtotal,
+      },
+    };
+  }
+
+  static async removeItem(
+    userId: number,
+    itemId: number
+  ): Promise<{ summary: { totalItems: number; subtotal: number } }> {
+    // Verify item belongs to this user's cart
+    const [existingItem] = await db
+      .select({
+        id: cartsItem.id,
+        cartId: cartsItem.cartId,
+        cartUserId: carts.userId,
+      })
+      .from(cartsItem)
+      .innerJoin(carts, eq(cartsItem.cartId, carts.id))
+      .where(and(eq(cartsItem.id, itemId), eq(carts.userId, userId)))
+      .limit(1);
+
+    if (!existingItem) {
+      throw new CartError("Cart item not found", 404);
+    }
+
+    await db.delete(cartsItem).where(eq(cartsItem.id, itemId));
+
+    const cart = await this.getCartById(existingItem.cartId);
+
+    return {
+      summary: {
+        totalItems: cart.summary.totalItems,
+        subtotal: cart.summary.subtotal,
+      },
+    };
+  }
 }
