@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { api, getImageUrl } from "$lib/api";
+  import { cartState } from "$lib/state/cart.svelte";
+  import { authState } from "$lib/state/auth.svelte";
 
   let product = $state<any>(null);
   let variants = $state<any[]>([]);
@@ -10,6 +12,7 @@
   let loading = $state(true);
   let errorMsg = $state("");
   let successMsg = $state("");
+  let addingToCart = $state(false);
 
   async function loadProduct() {
     loading = true;
@@ -41,14 +44,38 @@
     successMsg = "";
   }
 
-  function handleAddToCart() {
-    const currentStock = selectedVariant ? selectedVariant.stock : (product ? product.stock : 0);
-    if (quantity > currentStock) {
-      alert("Kuantitas melebihi stok yang tersedia");
+  async function handleAddToCart() {
+    if (!authState.isAuthenticated) {
+      window.location.href = "/login";
+      return;
+    }
+    if (addingToCart) return;
+
+    const variantId = selectedVariant?.id;
+    if (!variantId) {
+      errorMsg = "Pilih varian terlebih dahulu";
       return;
     }
 
-    successMsg = `Berhasil menambahkan ${quantity}x ${product.name} ${selectedVariant ? `(${selectedVariant.name})` : ''} ke keranjang!`;
+    const currentStock = selectedVariant ? selectedVariant.stock : (product ? product.stock : 0);
+    if (quantity > currentStock) {
+      errorMsg = "Kuantitas melebihi stok yang tersedia";
+      return;
+    }
+
+    addingToCart = true;
+    successMsg = "";
+    errorMsg = "";
+
+    const result = await cartState.addItem(variantId, quantity);
+    addingToCart = false;
+
+    if (result.success) {
+      successMsg = `${quantity}x ${product.name}${selectedVariant ? ` (${selectedVariant.name})` : ""} ditambahkan ke keranjang`;
+      setTimeout(() => { successMsg = ""; }, 3000);
+    } else {
+      errorMsg = result.error ?? "Gagal menambahkan ke keranjang";
+    }
   }
 
   onMount(() => {
@@ -159,9 +186,9 @@
               type="button"
               onclick={() => quantity = Math.max(1, quantity - 1)}
               class="qty-btn"
-              disabled={quantity <= 1}
-            >-</button>
-            <input type="number" bind:value={quantity} min="1" class="qty-field" />
+              disabled={quantity <= 1 || addingToCart}
+            >−</button>
+            <input type="number" bind:value={quantity} min="1" class="qty-field" readonly />
             <button
               type="button"
               onclick={() => {
@@ -169,22 +196,33 @@
                 if (quantity < max) quantity++;
               }}
               class="qty-btn"
+              disabled={addingToCart || quantity >= (selectedVariant ? selectedVariant.stock : product.stock)}
             >+</button>
           </div>
 
-          <button
-            type="button"
-            onclick={handleAddToCart}
-            class="btn btn-primary btn-add-cart"
-            disabled={(selectedVariant ? selectedVariant.stock : product.stock) <= 0}
-          >
-            🛒 Tambah ke Keranjang
-          </button>
+          {#if !authState.isAuthenticated}
+            <a href="/login" class="btn btn-primary btn-add-cart">
+              Login untuk Beli
+            </a>
+          {:else}
+            <button
+              type="button"
+              onclick={handleAddToCart}
+              class="btn btn-primary btn-add-cart"
+              disabled={(selectedVariant ? selectedVariant.stock : product.stock) <= 0 || addingToCart}
+            >
+              {#if addingToCart}
+                Menambahkan...
+              {:else}
+                Tambah ke Keranjang
+              {/if}
+            </button>
+          {/if}
         </div>
 
         {#if successMsg}
           <div class="success-alert">
-            ✅ {successMsg}
+            {successMsg} — <a href="/cart">Lihat Keranjang</a>
           </div>
         {/if}
       </div>
@@ -444,6 +482,11 @@
     border: 1px solid #bbf7d0;
     border-radius: 0.5rem;
     font-weight: 600;
+  }
+
+  .success-alert a {
+    color: #15803d;
+    text-underline-offset: 3px;
   }
 
   .error-box {

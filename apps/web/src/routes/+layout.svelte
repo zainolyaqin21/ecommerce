@@ -1,12 +1,16 @@
 <script lang="ts">
   import Navbar from "$lib/components/Navbar.svelte";
   import { authState } from "$lib/state/auth.svelte";
+  import { cartState } from "$lib/state/cart.svelte";
   import { onMount } from "svelte";
 
   let { children } = $props();
 
-  onMount(() => {
-    authState.checkSession();
+  onMount(async () => {
+    await authState.checkSession();
+    if (authState.isAuthenticated) {
+      cartState.fetchCart();
+    }
   });
 </script>
 

@@ -1,9 +1,11 @@
 <script lang="ts">
   import { authState } from "$lib/state/auth.svelte";
+  import { cartState } from "$lib/state/cart.svelte";
   import { goto } from "$app/navigation";
 
   async function handleLogout() {
     await authState.logout();
+    cartState.reset();
     goto("/login");
   }
 </script>
@@ -20,6 +22,12 @@
     <div class="nav-links">
       <a href="/" class="nav-item">Beranda</a>
       <a href="/products" class="nav-item">Katalog Produk</a>
+      <a href="/cart" class="nav-item nav-cart">
+        <span>Keranjang</span>
+        {#if cartState.summary.totalItems > 0}
+          <span class="cart-badge">{cartState.summary.totalItems}</span>
+        {/if}
+      </a>
       {#if authState.isAdmin}
         <a href="/admin" class="nav-item badge-admin">
           👑 Panel Admin
@@ -105,6 +113,23 @@
 
   .nav-item:hover {
     color: #2563eb;
+  }
+
+  .nav-cart {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .cart-badge {
+    background: #0f172a;
+    color: #ffffff;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    padding: 0.2rem 0.45rem;
+    border-radius: 9999px;
+    font-variant-numeric: tabular-nums;
   }
 
   .badge-admin {
